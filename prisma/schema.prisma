@@ -1,0 +1,345 @@
+// This is your Prisma schema file for Supabase PostgreSQL
+// Learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider      = "prisma-client-js"
+  binaryTargets = ["native", "rhel-openssl-3.0.x"]
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+model Company {
+  id                  String   @id @default(uuid())
+  name                String   @unique
+  displayName         String?
+  cnpj                String?  @unique
+  razaoSocial         String?
+  nomeFantasia        String?
+  naturezaJuridica    String?
+  municipio           String?
+  uf                  String?
+  statusCnpj          String?
+  porte               String?
+  atividadePrincipal  String?
+  logoUrl             String?
+  sidebarColor        String?  @default("#0066FF")
+  headerColor         String?  @default("#FFFFFF")
+  textColor           String?  @default("#FFFFFF")
+  backgroundColor     String?  @default("#E6EDF8")
+  sectionHeaderColor  String?  @default("#0F2C59")
+  sectionHeaderTextColor String? @default("#FFFFFF")
+  buttonColor         String?  @default("#00ADEF")
+  buttonTextColor     String?  @default("#FFFFFF")
+  alertEmail          String?
+  dueDay              Int      @default(1)
+  dueMonth            Int      @default(1)
+  monthlyAmount       Float?   @default(0)
+  lastPaymentDate     DateTime?
+  status              String   @default("pending") // pending, active, blocked, paid, overdue
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  businessUnits              BusinessUnit[]
+  facilityChecklists         FacilityChecklistTemplate[]
+  facilitySessions           FacilityChecklistSession[]
+  maintenanceCategories      MaintenanceCategory[]
+  maintenanceEquipments      MaintenanceEquipment[]
+  maintenanceAlerts          MaintenanceAlert[]
+  payments                   Payment[]
+}
+
+model BusinessUnit {
+  id        String   @id @default(uuid())
+  name      String
+  code      String   @unique
+  type      String   @default("filial") // matriz, filial
+  address   String?
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  companyId String?
+
+  users     User[]
+  epis      EPI[]
+  movements Movement[]
+
+  company   Company? @relation(fields: [companyId], references: [id], onDelete: SetNull)
+}
+
+model User {
+  id               String   @id @default(uuid())
+  email            String   @unique
+  alertEmail       String?
+  password         String
+  name             String
+  role             String   @default("operador") // admin, dono, operador, visualizador
+  department       String?
+  status           String   @default("active")  // active, inactive
+  lastLogin        DateTime?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+  businessUnitId   String?
+
+  businessUnit                 BusinessUnit? @relation(fields: [businessUnitId], references: [id], onDelete: SetNull)
+  movements                    Movement[] @relation("UserMovements")
+  adminAccount                 AdminAccount?
+  facilityChecklistTemplates   FacilityChecklistTemplate[] @relation("FacilityChecklistCreatedBy")
+  facilityChecklistSessions    FacilityChecklistSession[] @relation("FacilityChecklistCreatedBySession")
+  maintenanceCreatedOrders     MaintenanceWorkOrder[] @relation("MaintenanceCreatedBy")
+  maintenanceAssignedOrders    MaintenanceWorkOrder[] @relation("MaintenanceAssignedTo")
+}
+
+model EPI {
+  id             String    @id @default(uuid())
+  code           String    @unique
+  name           String
+  category       String
+  location       String
+  minQty         Int       @default(0)
+  currentQty     Int       @default(0)
+  unit           String    @default("un")
+  status         String    @default("disponivel") // disponivel, baixo, esgotado
+  manufacturer   String?
+  caNumber       String?   // Número do Certificado de Aprovação (CA)
+  caValidade     DateTime? // Data de validade do CA
+  caStatus       String?   @default("sem_ca") // sem_ca, valido, vencendo, vencido
+  notes          String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  businessUnitId String?
+  
+  // Alertas (rastreamento de envio único)
+  lowStockAlertSent        Boolean   @default(false) // Se alerta de estoque baixo foi enviado
+  caExpirationAlertSent    Boolean   @default(false) // Se alerta de CA vencido foi enviado
+  lastLowStockAlertDate    DateTime? // Quando foi enviado o último alerta de estoque
+  lastCaExpirationAlertDate DateTime? // Quando foi enviado o último alerta de CA
+
+  businessUnit BusinessUnit? @relation(fields: [businessUnitId], references: [id], onDelete: SetNull)
+  movements    Movement[]
+}
+
+model Movement {
+  id              String   @id @default(uuid())
+  type            String   // entrada, saida
+  epiId           String
+  epiName         String
+  epiCode         String
+  quantity        Int
+  responsibleId   String?
+  responsibleName String
+  recipient       String?
+  reason          String?
+  notes           String?
+  date            DateTime @default(now())
+  businessUnitId  String?
+  
+  // Campos para termo de responsabilidade (saídas)
+  recipientName   String?  // Nome de quem recebe o EPI
+  recipientEmail  String?  // Email de quem recebe o EPI
+  recipientRole   String?  // Cargo/Função de quem recebe
+  signatureData   String?  // Assinatura em base64 (para saídas)
+  signedAt        DateTime? // Data/hora da assinatura
+  termAccepted    Boolean  @default(false) // Se aceitou o termo
+
+  epi             EPI           @relation(fields: [epiId], references: [id], onDelete: Cascade)
+  responsible     User?         @relation("UserMovements", fields: [responsibleId], references: [id], onDelete: SetNull)
+  businessUnit    BusinessUnit? @relation(fields: [businessUnitId], references: [id], onDelete: SetNull)
+}
+
+model FacilityChecklistTemplate {
+  id               String   @id @default(uuid())
+  name             String
+  description      String?
+  companyId        String?
+  createdByUserId  String?
+  isActive         Boolean  @default(true)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  company          Company? @relation(fields: [companyId], references: [id], onDelete: SetNull)
+  createdByUser    User?    @relation("FacilityChecklistCreatedBy", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  items            FacilityChecklistItem[]
+  sessions         FacilityChecklistSession[]
+}
+
+model FacilityChecklistItem {
+  id          String   @id @default(uuid())
+  templateId  String
+  title       String
+  roomName    String?
+  description String?
+  type        String   @default("check") // check, nonconformity
+  isCritical  Boolean  @default(false)
+  createdAt   DateTime @default(now())
+
+  template    FacilityChecklistTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
+}
+
+model FacilityChecklistSession {
+  id                    String   @id @default(uuid())
+  templateId            String
+  companyId             String?
+  createdByUserId       String?
+  createdByName         String?
+  assignedUserId        String?
+  assigneeName          String?
+  collaboratorsText     String?
+  roomName              String
+  mode                  String   @default("individual") // individual, collective
+  notes                 String?
+  status                String   @default("open") // open, completed, overdue
+  generatedFromItemId   String?
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  template              FacilityChecklistTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  company               Company? @relation(fields: [companyId], references: [id], onDelete: SetNull)
+  createdByUser         User?    @relation("FacilityChecklistCreatedBySession", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  signatures            FacilityChecklistSignature[]
+}
+
+model FacilityChecklistSignature {
+  id            String   @id @default(uuid())
+  sessionId     String
+  roomName      String
+  signerId      String?
+  signerName    String
+  signatureData String
+  signedAt      DateTime @default(now())
+  createdAt     DateTime @default(now())
+
+  session       FacilityChecklistSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+}
+
+model MaintenanceCategory {
+  id          String   @id @default(uuid())
+  name        String
+  description String?
+  companyId   String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  company     Company? @relation(fields: [companyId], references: [id], onDelete: SetNull)
+  equipments  MaintenanceEquipment[]
+}
+
+model MaintenanceEquipment {
+  id                     String   @id @default(uuid())
+  name                   String
+  code                   String?  @unique
+  categoryId             String?
+  companyId              String?
+  location               String?
+  serialNumber           String?
+  manufacturer           String?
+  status                 String   @default("operating") // operating, stopped, preventive, maintenance
+  installDate            DateTime?
+  lastPreventiveDate     DateTime?
+  nextPreventiveDate     DateTime?
+  createdAt              DateTime @default(now())
+  updatedAt              DateTime @updatedAt
+
+  category               MaintenanceCategory? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  company                Company? @relation(fields: [companyId], references: [id], onDelete: SetNull)
+  workOrders             MaintenanceWorkOrder[]
+  alerts                 MaintenanceAlert[]
+}
+
+model MaintenanceWorkOrder {
+  id                        String   @id @default(uuid())
+  equipmentId               String?
+  title                     String
+  description               String
+  detailedDescription       String?
+  priority                  String   @default("medium") // low, medium, high, critical
+  status                    String   @default("open") // open, in_progress, waiting_parts, monitoring, resolved, closed
+  problemType               String   @default("fault") // fault, preventive, inspection
+  evidenceUrl               String?
+  evidenceNotes             String?
+  preventiveMaintenance     Boolean  @default(false)
+  createdByUserId           String?
+  assignedToUserId          String?
+  dueAt                     DateTime?
+  resolvedAt                DateTime?
+  createdAt                 DateTime @default(now())
+  updatedAt                 DateTime @updatedAt
+  maintenanceAlertSent      Boolean  @default(false)
+
+  equipment                 MaintenanceEquipment? @relation(fields: [equipmentId], references: [id], onDelete: SetNull)
+  createdBy                 User? @relation("MaintenanceCreatedBy", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  assignedTo                User? @relation("MaintenanceAssignedTo", fields: [assignedToUserId], references: [id], onDelete: SetNull)
+  alerts                    MaintenanceAlert[]
+}
+
+model MaintenanceAlert {
+  id            String   @id @default(uuid())
+  companyId     String?
+  equipmentId   String?
+  workOrderId   String?
+  title         String
+  message       String
+  type          String   @default("preventive") // preventive, priority, overdue
+  status        String   @default("open") // open, acknowledged, resolved
+  createdAt     DateTime @default(now())
+
+  company       Company? @relation(fields: [companyId], references: [id], onDelete: SetNull)
+  equipment     MaintenanceEquipment? @relation(fields: [equipmentId], references: [id], onDelete: SetNull)
+  workOrder     MaintenanceWorkOrder? @relation(fields: [workOrderId], references: [id], onDelete: SetNull)
+}
+
+model AuditLog {
+  id        String   @id @default(uuid())
+  timestamp DateTime @default(now())
+  userId    String?
+  userName  String
+  userRole  String
+  action    String
+  details   String
+  ip        String?
+}
+
+model Notification {
+  id        String   @id @default(uuid())
+  timestamp DateTime @default(now())
+  recipient String
+  subject   String
+  body      String
+  read      Boolean  @default(false)
+  type      String   @default("low_stock") // low_stock, out_of_stock, general
+  epiId     String?
+}
+
+/// Conta administrativa dedicada para acesso master (permite ver empresas)
+model AdminAccount {
+  id              String   @id @default(uuid())
+  userId          String   @unique
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  canViewCompanies Boolean  @default(true)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+}
+
+model Payment {
+  id                String   @id @default(uuid())
+  companyId         String
+  year              Int      // Ano do pagamento (2026)
+  month             Int      // Mês do pagamento (1-12)
+  amount            Float
+  paidDate          DateTime // Data em que foi pago
+  paidTime          String?  // Hora que foi marcado como pago (HH:mm:ss)
+  paymentType       String   @default("avista") // avista, parcelado
+  installments      Int?     // Número de parcelas se parcelado
+  proofDocumentUrl  String?  // URL do comprovante
+  status            String   @default("paid") // paid, pending, overdue
+  notes             String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  company           Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, year, month])
+}
